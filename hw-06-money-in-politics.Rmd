@@ -1,5 +1,6 @@
 ---
 title: "HW 06 - Money in US politics"
+author: "Nam Pham"
 output: 
   tufte::tufte_html:
     css: ../hw.css
@@ -126,6 +127,14 @@ Complete the following set of steps in the `hw-06.Rmd` file in your repository.
 
 1.  In your R Markdown file, load `pac-all.csv` and report its number of observations and variables using inline code.
 
+```{r load-pac, eval = TRUE}
+pac_all <- read_csv("data/pac-all.csv")
+glimpse(pac_all)
+
+nrow(pac_all)
+ncol(pac_all)
+```
+
 ## Data cleaning
 
 In this section we clean the `pac_all` data frame to prepare it for analysis and visualization.
@@ -141,7 +150,17 @@ The following exercises walk you through how to make these fixes to the data.
     Note that country and parent company names are separated by `\` (which will need to be specified in your function) and also note that there are some entries where the `\` sign appears twice and in these cases we want to only split the value at the first occurrence of `\`.
     This can be accomplished by setting the `extra` argument in to `"merge"` so that the cell is split into only 2 segments, e.g. we want `"Denmark/Novo Nordisk A/S"` to be split into `"Denmark"` and `"Novo Nordisk A/S"`.
     (See help for `separate()` for more on this.) End your code chunk by printing out the top 10 rows of your data frame (if you just type the data frame name it should automatically do this for you).
+```{r separate-country, eval = TRUE}
+pac_clean <- pac_all %>%
+  separate(
+    country_parent,
+    into = c("country", "parent"),
+    sep = "/",
+    extra = "merge"     # keeps only 2 columns even if parent contains '/'
+  )
 
+head(pac_clean, 10)
+```
 3.  Remove the character strings including `$` and `,` signs in the `total`, `dems`,and `repubs` columns and convert these columns to numeric.
     End your code chunk by printing out the top 10 rows of your data frame (if you just type the data frame name it should automatically do this for you).
     A couple hints to help you out:
@@ -150,6 +169,25 @@ The following exercises walk you through how to make these fixes to the data.
 
     -   Some contribution amounts are in the millions (e.g. Anheuser-Busch contributed a total of \$1,510,897 in 2008).
         In this case we need to remove all occurrences of `,`, which we can do by using `str_remove_all()` instead of `str_remove()`.
+
+```{r clean-currency, eval = TRUE}
+parse_currency <- function(x){
+  x %>%
+    str_remove("\\$") %>%        # remove the dollar sign
+    str_remove_all(",") %>%      # remove commas
+    as.numeric()                 # convert to numeric
+}
+
+pac_clean <- pac_clean %>%
+  mutate(
+    total  = parse_currency(total),
+    dems   = parse_currency(dems),
+    repubs = parse_currency(repubs)
+  )
+
+head(pac_clean, 10)
+```
+
 
 *Now is a good time to knit your document, commit, and push your changes to GitHub with an appropriate commit message. Make sure to commit and push all changed files so that your Git pane is cleared up afterwards.*
 
@@ -162,39 +200,44 @@ The following exercises walk you through how to make these fixes to the data.
     -   Filter for only `Canada` and `Mexico`.
     -   Calculate sum of total contributions from PACs for each year for each country by using a sequence of `group_by()` then `summarise()`.
     -   Make a plot of total contributions (y-axis) by year (x-axis) where two lines identified by different colours represent each of Canada and Mexico.
+    
+```{r can-mex-line, eval = TRUE, fig.width = 8, fig.asp = 0.6}
+can_mex <- pac_clean %>%
+  filter(country %in% c("Canada", "Mexico")) %>%
+  group_by(country, year) %>%
+  summarise(
+    total_contrib = sum(total, na.rm = TRUE),
+    .groups = "drop"
+  )
 
+can_mex %>%
+  ggplot(aes(x = year, y = total_contrib, color = country)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2) +
+  scale_y_continuous(labels = scales::dollar) +
+  labs(
+    title = "Total Contributions from Canada- and Mexico-Connected PACs",
+    x = "Election Year",
+    y = "Total Contributions",
+    color = "Country"
+  ) +
+  theme_minimal()
+```
+  ANSWER: The contributions from Canada-connected PACs are generally higher than those from Mexico-connected PACs, though both fluctuate across election cycles. The trends do not show a steady increase or decrease over time but instead reflect cycles of higher and lower contribution years. Canada consistently contributes more overall, suggesting stronger or more numerous PAC activity connected to Canadian parent companies.
+  
 ```{marginfigure}
 **Note:** The figure you create might look slightly different than this one if the data on the website has been updated recently.
 ```
 
-4.  Recreate the following visualisation. Once you have made the plot, write a brief interpretation of what the graph reveals. Note that these are only UK contributions. You will need to make use of functions from the **scales** package for axis labels as well as from **ggplot2**.
+5.  Recreate the following visualisation. Once you have made the plot, write a brief interpretation of what the graph reveals. Note that these are only UK contributions. You will need to make use of functions from the **scales** package for axis labels as well as from **ggplot2**.
 
-```{r eval = TRUE, echo = FALSE, message = FALSE, fig.fullwidth = TRUE, fig.asp = 0.5}
-pac_all <- read_csv("data/pac-all.csv")
-
-parse_currency <- function(x){
-  x %>%
-    # remove dollar sign
-    str_remove("\\$") %>%
-    # remove all occurences of commas
-    str_remove_all(",") %>%
-    # convert to numeric
-    as.numeric()
-}
-
-# plot
-pac_all %>%
-  separate(country_parent, into = c("country", "parent"), sep = "/", extra = "merge") %>%
-  mutate(
-    total = parse_currency(total),
-    dems = parse_currency(dems),
-    repubs = parse_currency(repubs)
-  ) %>%
+```{r uk-plot, eval = TRUE, fig.fullwidth = TRUE, fig.asp = 0.5}
+pac_clean %>%
   filter(country == "UK") %>%
   group_by(year) %>%
   summarise(
-    Democrat = sum(dems),
-    Republican = sum(repubs),
+    Democrat  = sum(dems, na.rm = TRUE),
+    Republican = sum(repubs, na.rm = TRUE),
     .groups = "drop"
   ) %>%
   pivot_longer(
@@ -202,19 +245,20 @@ pac_all %>%
     names_to = "party",
     values_to = "amount"
   ) %>%
-  ggplot(aes(x = year)) +
-  geom_line(aes(y = amount, group = party, color = party), size = 1) +
+  ggplot(aes(x = year, y = amount, color = party)) +
+  geom_line(linewidth = 1.2) +
   scale_color_manual(values = c("blue", "red")) +
-  scale_y_continuous(labels = dollar_format(scale = 0.000001, suffix = "M")) +
   labs(
+    title = "Contribution to US Politics from UK-Connected PACs",
+    subtitle = "By party, over time",
     x = "Year",
     y = "Amount",
-    color = "Party",
-    title = "Contribution to US politics from UK-Connected PACs",
-    subtitle = "By party, over time"
+    color = "Party"
   ) +
   theme_minimal()
 ```
+
+  ANSWER: UK-connected PAC contributions vary significantly from election cycle to election cycle. Some years show substantially higher giving, especially to Republican PACs, while others show relatively balanced or lower levels overall. The plot suggests that political giving from UK-connected organizations is not stable over time and shifts depending on election context or PAC activity in specific years.
 
 Knit, *commit, and push your changes to GitHub with an appropriate commit message. Make sure to commit and push all changed files so that your Git pane is cleared up afterwards and review the md document on GitHub to make sure you're happy with the final state of your work.*
 
